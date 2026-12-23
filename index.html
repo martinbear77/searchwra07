@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF 廠商名冊快速查詢系統</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Noto Sans TC -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- PDF.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Inter"', '"Noto Sans TC"', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                </div>
+                <div class="truncate">
+                    <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate">PDF 廠商名冊查詢系統</h1>
+                    <p id="fileInfoSubtitle" class="text-xs text-slate-500 truncate hidden sm:block">瀏覽器本地端即時解析，檔案安全不外流</p>
+                </div>
+            </div>
+
+            <!-- 已載入檔案後顯示的操作按鈕 -->
+            <div id="headerActions" class="hidden items-center gap-2 shrink-0">
+                <span id="fileBadge" class="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 max-w-xs truncate">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                    <span id="fileNameDisplay" class="truncate"></span>
+                </span>
+                <button id="reuploadBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+                    </svg>
+                    <span>上傳其他 PDF</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 隱藏的檔案輸入框 -->
+    <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" class="hidden" />
+
+    <!-- Toast 訊息提示區（取代 alert） -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-[calc(100%-2.5rem)] sm:w-auto"></div>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col">
+
+        <!-- 狀態 1：上傳區（預設先隱藏，待自動載入 ./data.pdf 失敗時顯示） -->
+        <section id="uploadSection" class="hidden flex-1 flex items-center justify-center py-8">
+            <div class="w-full max-w-xl space-y-4">
+                <!-- 預設檔案讀取失敗時的防呆提示 -->
+                <div id="defaultLoadFallbackBanner" class="hidden bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl px-4 py-3.5 flex items-center gap-3 shadow-sm">
+                    <svg class="w-5 h-5 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <p class="text-sm font-medium">未偵測到預設檔案，請手動上傳 PDF 查詢</p>
+                </div>
+
+                <div id="dropZone" class="bg-white border-2 border-dashed border-slate-300 hover:border-blue-500 hover:bg-blue-50/30 rounded-3xl p-8 sm:p-12 text-center cursor-pointer transition-all shadow-sm group">
+                    <div class="w-16 h-16 mx-auto mb-5 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                        </svg>
+                    </div>
+                    <h2 class="text-xl font-bold text-slate-900 mb-2">請放入您的廠商名冊 PDF 檔案</h2>
+                    <p class="text-sm text-slate-500 mb-6">點擊此處選取檔案，或直接將 PDF 拖曳至此框內</p>
+                    <span class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold shadow-sm group-hover:bg-blue-700 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                        </svg>
+                        選擇 PDF 檔案
+                    </span>
+                    <div class="mt-8 pt-6 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-500">
+                        <div class="flex items-center justify-center gap-1.5">
+                            <svg class="w-4 h-4 text-emerald-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                            <span>純瀏覽器本地解析</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-1.5">
+                            <svg class="w-4 h-4 text-blue-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                            <span>支援「台／臺」互通</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-1.5">
+                            <svg class="w-4 h-4 text-violet-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+                            <span>單筆與批次核對</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 狀態 2：解析進度條（網頁開啟時預設顯示，自動載入 ./data.pdf） -->
+        <section id="loadingSection" class="flex-1 flex items-center justify-center py-12">
+            <div class="w-full max-w-md bg-white rounded-3xl border border-slate-200 p-8 shadow-sm text-center">
+                <div class="w-12 h-12 mx-auto mb-4 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                    <svg class="w-6 h-6 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                </div>
+                <h3 id="loadingTitle" class="text-lg font-bold text-slate-900 mb-1">資料載入中...</h3>
+                <p id="loadingStatusText" class="text-sm text-slate-500 mb-5">正在嘗試讀取預設檔案 (data.pdf)</p>
+                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div id="loadingProgressBar" class="h-full bg-blue-600 rounded-full transition-all duration-200" style="width: 10%"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 狀態 3：查詢工作區（已載入 PDF） -->
+        <section id="workspaceSection" class="hidden flex-1 flex flex-col gap-5">
+
+            <!-- 目前資料來源標示列 -->
+            <div class="bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                    <span class="text-xs sm:text-sm text-slate-500 shrink-0">目前來源：</span>
+                    <span id="workspaceSourceLabel" class="text-xs sm:text-sm font-bold text-slate-900 truncate">預設資料 (data.pdf)</span>
+                </div>
+                <button id="workspaceReuploadBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:scale-95 transition shrink-0">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+                    </svg>
+                    <span>上傳其他 PDF</span>
+                </button>
+            </div>
+
+            <!-- 掃描版 PDF 警告提示 -->
+            <div id="scannedWarning" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
+                <svg class="w-5 h-5 text-amber-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                </svg>
+                <div class="text-sm text-amber-800">
+                    <p class="font-semibold">偵測到此 PDF 可能為「圖片掃描檔」</p>
+                    <p class="text-xs text-amber-700 mt-1">系統在 PDF 中未讀取到內嵌文字層，因此文字搜尋可能無法找到結果。若您需要查詢掃描版 PDF，建議先使用 OCR 工具轉成可搜尋文字的 PDF，或直接使用下方右側的「原頁預覽」翻頁檢視。</p>
+                </div>
+            </div>
+
+            <!-- 頂部搜尋控制列與模式切換 -->
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                    <!-- 模式分頁切換 -->
+                    <div class="inline-flex p-1 bg-slate-100 rounded-xl self-start">
+                        <button id="tabSingleBtn" type="button" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white text-blue-600 shadow-sm transition">
+                            單筆即時查詢
+                        </button>
+                        <button id="tabBatchBtn" type="button" class="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 transition">
+                            批次清單核對
+                        </button>
+                    </div>
+
+                    <!-- 文件統計標籤 -->
+                    <div id="docStats" class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <span class="px-2.5 py-1 rounded-lg bg-slate-100 font-medium text-slate-700" id="statPages">共 0 頁</span>
+                        <span class="px-2.5 py-1 rounded-lg bg-slate-100 font-medium text-slate-700" id="statLines">共 0 列資料</span>
+                    </div>
+                </div>
+
+                <!-- 單筆查詢輸入框 -->
+                <div id="singleSearchPanel">
+                    <div class="relative flex items-center">
+                        <svg class="w-5 h-5 text-slate-400 absolute left-4 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                        </svg>
+                        <input
+                            type="text"
+                            id="searchInput"
+                            placeholder="輸入廠商名稱、統編、地址或電話（空白可隔開多組關鍵字，例如：全國、屏東 兩成）"
+                            autocomplete="off"
+                            class="w-full pl-11 pr-24 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm sm:text-base text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+                        />
+                        <button id="clearSearchBtn" type="button" class="hidden absolute right-3 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-200/70 transition">
+                            清除
+                        </button>
+                    </div>
+                    <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                        <p>提示：自動相容「台／臺」等常見異體字，點擊任一筆搜尋結果即可在右側檢視原始 PDF 頁面。</p>
+                        <span id="singleResultCount" class="font-semibold text-blue-600"></span>
+                    </div>
+                </div>
+
+                <!-- 批次核對輸入框 -->
+                <div id="batchSearchPanel" class="hidden">
+                    <label for="batchInput" class="block text-xs font-medium text-slate-600 mb-2">
+                        請貼上要查詢的廠商名稱（每行一筆，或用逗號、頓號隔開）：
+                    </label>
+                    <textarea
+                        id="batchInput"
+                        rows="4"
+                        placeholder="例如：&#10;全國&#10;兩成&#10;朧祥&#10;錦達&#10;寶旺"
+                        class="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
+                    ></textarea>
+                    <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-2">
+                            <button id="runBatchBtn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-sm font-semibold shadow-sm transition">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+                                開始批次核對
+                            </button>
+                            <button id="clearBatchBtn" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-sm font-medium transition">
+                                清空
+                            </button>
+                        </div>
+                        <button id="copyBatchSummaryBtn" type="button" class="hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs sm:text-sm font-medium transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
+                            複製核對結果
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 下半部雙欄佈局：左側查詢結果 + 右側 PDF 原始頁面預覽 -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 flex-1 items-start">
+
+                <!-- 左側：查詢結果清單 -->
+                <div class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden">
+                    <div class="px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
+                        <h2 id="resultsTitle" class="text-sm font-bold text-slate-800">查詢結果</h2>
+                        <span id="resultsBadge" class="text-xs font-medium text-slate-500">請輸入關鍵字</span>
+                    </div>
+                    <!-- 快速摘要列：直接醒目顯示「編號 縣市別」 -->
+                    <div id="quickAnswerBar" class="hidden px-4 py-3 bg-blue-50/80 border-b border-blue-100 flex flex-wrap items-center gap-2"></div>
+                    <div id="resultsContainer" class="divide-y divide-slate-100 max-h-[65vh] overflow-y-auto p-2 sm:p-3 space-y-2">
+                        <!-- 預設空狀態 -->
+                        <div class="py-16 text-center text-slate-400">
+                            <svg class="w-10 h-10 mx-auto mb-3 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                            </svg>
+                            <p class="text-sm font-medium text-slate-500">PDF 已準備就緒</p>
+                            <p class="text-xs mt-1">請在上方輸入廠商名稱開始查詢</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右側：PDF 原始頁面預覽 -->
+                <div id="previewCard" class="lg:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-sm flex flex-col overflow-hidden lg:sticky lg:top-20">
+                    <div class="px-4 py-2.5 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <span class="text-sm font-bold text-slate-800">原頁預覽</span>
+                            <span id="previewPageLabel" class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-xs font-semibold">第 1 頁</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <button id="prevPageBtn" type="button" title="上一頁" class="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-40 transition">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                            </button>
+                            <button id="nextPageBtn" type="button" title="下一頁" class="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-40 transition">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                            </button>
+                            <div class="w-px h-4 bg-slate-200 mx-1"></div>
+                            <button id="zoomOutBtn" type="button" title="縮小" class="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"/></svg>
+                            </button>
+                            <span id="zoomLevelLabel" class="text-xs font-medium text-slate-600 w-10 text-center">100%</span>
+                            <button id="zoomInBtn" type="button" title="放大" class="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <!-- Canvas 捲動容器 -->
+                    <div id="canvasWrapper" class="bg-slate-200/70 p-3 sm:p-4 overflow-auto max-h-[65vh] flex justify-center items-start min-h-[360px]">
+                        <canvas id="pdfCanvas" class="bg-white shadow-md rounded-lg max-w-none"></canvas>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // ==========================================
+        // 1. PDF.js 初始化與全域狀態設定
+        // ==========================================
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        const TAIWAN_CITIES = [
+            '臺北市', '台北市', '新北市', '桃園市', '臺中市', '台中市',
+            '臺南市', '台南市', '高雄市', '基隆市', '新竹市', '嘉義市',
+            '新竹縣', '苗栗縣', '彰化縣', '南投縣', '雲林縣', '嘉義縣',
+            '屏東縣', '宜蘭縣', '花蓮縣', '臺東縣', '台東縣', '澎湖縣',
+            '金門縣', '連江縣'
+        ];
+        const CITY_REGEX = new RegExp(`(${TAIWAN_CITIES.join('|')})`);
+
+        const state = {
+            pdfDoc: null,           // PDFDocumentProxy 物件
+            fileName: '',           // 檔名
+            sourceLabel: '',        // 目前資料來源顯示文字
+            isDefaultSource: false, // 是否為預設載入的 data.pdf
+            totalPages: 0,          // 總頁數
+            pagesData: [],          // 每頁結構化資料: [{ pageNum, lines: [{ seqNo, city, label, text, normText, y }] }]
+            currentMode: 'single',  // 'single' | 'batch'
+            currentPreviewPage: 1,  // 目前預覽頁碼
+            zoomScale: 1.0,         // 預覽縮放倍率
+            renderTask: null,       // 正在執行的渲染任務
+            lastBatchReport: '',    // 批次核對純文字報告（供複製）
+            debounceTimer: null
+        };
+
+        // ==========================================
+        // 2. DOM 元素參照
+        // ==========================================
+        const el = {
+            pdfFileInput: document.getElementById('pdfFileInput'),
+            dropZone: document.getElementById('dropZone'),
+            uploadSection: document.getElementById('uploadSection'),
+            defaultLoadFallbackBanner: document.getElementById('defaultLoadFallbackBanner'),
+            loadingSection: document.getElementById('loadingSection'),
+            loadingTitle: document.getElementById('loadingTitle'),
+            loadingStatusText: document.getElementById('loadingStatusText'),
+            loadingProgressBar: document.getElementById('loadingProgressBar'),
+            workspaceSection: document.getElementById('workspaceSection'),
+            workspaceSourceLabel: document.getElementById('workspaceSourceLabel'),
+            workspaceReuploadBtn: document.getElementById('workspaceReuploadBtn'),
+            headerActions: document.getElementById('headerActions'),
+            fileNameDisplay: document.getElementById('fileNameDisplay'),
+            fileInfoSubtitle: document.getElementById('fileInfoSubtitle'),
+            reuploadBtn: document.getElementById('reuploadBtn'),
+            scannedWarning: document.getElementById('scannedWarning'),
+            tabSingleBtn: document.getElementById('tabSingleBtn'),
+            tabBatchBtn: document.getElementById('tabBatchBtn'),
+            singleSearchPanel: document.getElementById('singleSearchPanel'),
+            batchSearchPanel: document.getElementById('batchSearchPanel'),
+            statPages: document.getElementById('statPages'),
+            statLines: document.getElementById('statLines'),
+            searchInput: document.getElementById('searchInput'),
+            clearSearchBtn: document.getElementById('clearSearchBtn'),
+            singleResultCount: document.getElementById('singleResultCount'),
+            batchInput: document.getElementById('batchInput'),
+            runBatchBtn: document.getElementById('runBatchBtn'),
+            clearBatchBtn: document.getElementById('clearBatchBtn'),
+            copyBatchSummaryBtn: document.getElementById('copyBatchSummaryBtn'),
+            resultsTitle: document.getElementById('resultsTitle'),
+            resultsBadge: document.getElementById('resultsBadge'),
+            quickAnswerBar: document.getElementById('quickAnswerBar'),
+            resultsContainer: document.getElementById('resultsContainer'),
+            previewCard: document.getElementById('previewCard'),
+            previewPageLabel: document.getElementById('previewPageLabel'),
+            prevPageBtn: document.getElementById('prevPageBtn'),
+            nextPageBtn: document.getElementById('nextPageBtn'),
+            zoomOutBtn: document.getElementById('zoomOutBtn'),
+            zoomInBtn: document.getElementById('zoomInBtn'),
+            zoomLevelLabel: document.getElementById('zoomLevelLabel'),
+            canvasWrapper: document.getElementById('canvasWrapper'),
+            pdfCanvas: document.getElementById('pdfCanvas'),
+            toastContainer: document.getElementById('toastContainer')
+        };
+
+        // ==========================================
+        // 3. 工具函式（字串正規化、跳脫、Toast、剪貼簿）
+        // ==========================================
+
+        /**
+         * 將文字正規化以便模糊搜尋：
+         * - 統一「臺」->「台」
+         * - 轉小寫並壓縮空白
+         */
+        function normalizeText(str) {
+            return (str || '')
+                .replace(/臺/g, '台')
+                .replace(/　/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .toLowerCase();
+        }
+
+        /**
+         * 跳脫 HTML 特殊字元，避免 XSS
+         */
+        function escapeHtml(str) {
+            return (str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        /**
+         * 跳脫正則表達式特殊字元
+         */
+        function escapeRegex(str) {
+            return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
+        /**
+         * 高亮顯示符合的關鍵字（支援台／臺互換與 PDF 字間空白相容）
+         */
+        function highlightKeywords(text, keywords) {
+            if (!keywords || keywords.length === 0) return escapeHtml(text);
+            const patterns = keywords
+                .filter(Boolean)
+                .map(kw =>
+                    Array.from(kw)
+                        .map(ch => escapeRegex(ch).replace(/[台臺]/g, '[台臺]'))
+                        .join('\\s*')
+                );
+            if (patterns.length === 0) return escapeHtml(text);
+
+            const regex = new RegExp(`(${patterns.join('|')})`, 'gi');
+            return escapeHtml(text).replace(
+                regex,
+                '<mark class="bg-amber-200 text-slate-900 rounded px-0.5 font-semibold">$1</mark>'
+            );
+        }
+
+        /**
+         * 顯示右下角浮動提示訊息（取代 alert）
+         */
+        function showToast(message, type = 'info') {
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+            const toast = document.createElement('div');
+            toast.className = `${colors[type] || colors.info} px-4 py-3 rounded-xl shadow-lg text-sm font-medium pointer-events-auto transition-all duration-300 opacity-0 translate-y-2`;
+            toast.textContent = message;
+            el.toastContainer.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('opacity-0', 'translate-y-2');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        /**
+         * 複製文字到剪貼簿（使用 execCommand 相容 iFrame 環境）
+         */
+        function copyToClipboard(text) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast('已複製核對結果到剪貼簿', 'success');
+            } catch (err) {
+                console.error('複製失敗:', err);
+                showToast('複製失敗，請手動選取文字複製', 'error');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        // ==========================================
+        // 4. PDF 表格列智慧解析（支援跨行對齊與編號＋縣市別提取）
+        // ==========================================
+
+        /**
+         * 從單頁 PDF TextContent 解析出結構化廠商資料列
+         * 1. 透過 viewport.transform 轉為視覺座標，徹底解決頁面旋轉（橫式表格）造成的座標錯亂
+         * 2. 合併左側欄位的拆散字元（如「桃」「園」「市」或「9」與「桃園市」），精準抓取「編號 縣市別」
+         * 3. 建立去空白索引 compactText，避免 PDF 分散對齊（如「全 國」）導致查不到
+         */
+        function extractPageRecords(textContent, viewport) {
+            const pageWidth = viewport.width;
+            const items = (textContent.items || [])
+                .filter(it => it.str && it.str.trim() !== '')
+                .map(it => {
+                    const tx = pdfjsLib.Util.transform(viewport.transform, it.transform);
+                    return {
+                        str: it.str.trim(),
+                        x: tx[4],
+                        y: tx[5],
+                        width: (it.width || 0) * (viewport.scale || 1)
+                    };
+                });
+
+            if (items.length === 0) return [];
+
+            // 1. 依視覺 Y 座標由上而下、X 座標由左而右排序，合併同一視覺行
+            items.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+            const rawLines = [];
+            const Y_TOLERANCE = 5.5;
+
+            for (const item of items) {
+                let targetLine = null;
+                for (let i = rawLines.length - 1; i >= 0; i--) {
+                    if (Math.abs(item.y - rawLines[i].y) <= Y_TOLERANCE) {
+                        targetLine = rawLines[i];
+                        break;
+                    }
+                    if (item.y - rawLines[i].y > Y_TOLERANCE * 2) break;
+                }
+                if (targetLine) {
+                    targetLine.items.push(item);
+                } else {
+                    rawLines.push({ y: item.y, items: [item] });
+                }
+            }
+
+            // 2. 整理每一行的文字，並從左側欄位合併字元後提取「編號」與「縣市別」
+            const parsedLines = rawLines.map(line => {
+                line.items.sort((a, b) => a.x - b.x);
+
+                // 依照 X 間距組合文字，避免不同欄位黏在一起
+                let text = '';
+                for (let i = 0; i < line.items.length; i++) {
+                    const curr = line.items[i];
+                    if (i > 0) {
+                        const prev = line.items[i - 1];
+                        const gap = curr.x - (prev.x + prev.width);
+                        if (gap > 6) text += ' ';
+                    }
+                    text += curr.str;
+                }
+                text = text.replace(/\s+/g, ' ').trim();
+                const compactLineText = text.replace(/\s+/g, '');
+
+                // 合併左側欄位文字（解決「桃」「園」「市」拆字或「桃 園 市」分散對齊問題）
+                const seqZoneText = line.items
+                    .filter(it => it.x <= pageWidth * 0.16)
+                    .map(it => it.str)
+                    .join('')
+                    .replace(/\s+/g, '');
+
+                const cityZoneText = line.items
+                    .filter(it => it.x <= pageWidth * 0.32)
+                    .map(it => it.str)
+                    .join('')
+                    .replace(/\s+/g, '');
+
+                let seqNo = '';
+                let city = '';
+
+                const seqMatch = seqZoneText.match(/^([1-9]\d{0,3})(?!\d)/);
+                if (seqMatch) seqNo = seqMatch[1];
+
+                const cityMatch = cityZoneText.match(CITY_REGEX);
+                if (cityMatch) city = cityMatch[1];
+
+                // 補強：若整行開頭即為「編號＋縣市別」（例如欄寬較寬或緊鄰）
+                if (!seqNo || !city) {
+                    const startMatch = compactLineText.match(/^([1-9]\d{0,3})([臺台]?[北中南東高屏桃竹苗彰投雲嘉宜花澎金連][市縣])/);
+                    if (startMatch) {
+                        if (!seqNo) seqNo = startMatch[1];
+                        if (!city) city = startMatch[2];
+                    }
+                }
+
+                // 判斷是否為表頭或頁尾註記（加上 !city 保護，避免誤濾真實資料列）
+                const isHeaderOrFooter = !city && /縣市別|統一編號|砂石碎解洗選場|接續下頁|特定工廠登記|審認合格|聯絡電話|場址/.test(compactLineText);
+
+                return {
+                    y: line.y,
+                    text,
+                    seqNo,
+                    city,
+                    isHeaderOrFooter
+                };
+            });
+
+            // 3. 找出具備「縣市別」的主錨點列
+            const validCityAnchors = parsedLines
+                .map((line, idx) => ({ ...line, idx }))
+                .filter(line => !line.isHeaderOrFooter && line.city !== '');
+
+            // 若該頁沒有縣市欄位結構（例如一般非名冊頁面），以單行作為紀錄
+            if (validCityAnchors.length < 1) {
+                return parsedLines
+                    .filter(l => l.text.length > 0)
+                    .map(l => {
+                        const normText = normalizeText(l.text);
+                        return {
+                            seqNo: l.seqNo,
+                            city: l.city,
+                            label: [l.seqNo, l.city].filter(Boolean).join(' '),
+                            text: l.text,
+                            normText,
+                            compactText: normText.replace(/\s+/g, ''),
+                            y: l.y
+                        };
+                    });
+            }
+
+            const records = validCityAnchors.map(a => ({
+                seqNo: a.seqNo,
+                city: a.city,
+                anchorY: a.y,
+                anchorIdx: a.idx,
+                lines: [a]
+            }));
+
+            const anchorIdxSet = new Set(records.map(r => r.anchorIdx));
+
+            // 4. 將非錨點的換行資料（或垂直偏移的編號）依距離歸屬到最接近的廠商列
+            for (let i = 0; i < parsedLines.length; i++) {
+                if (anchorIdxSet.has(i)) continue;
+                const line = parsedLines[i];
+                if (line.isHeaderOrFooter || !line.text) continue;
+
+                let bestRecord = null;
+                let minDist = Infinity;
+
+                for (const rec of records) {
+                    const dist = Math.abs(line.y - rec.anchorY);
+                    if (dist < minDist) {
+                        minDist = dist;
+                        bestRecord = rec;
+                    }
+                }
+
+                // 合理列高內（約 55pt 以內）合併進該筆廠商紀錄
+                if (bestRecord && minDist <= 55) {
+                    bestRecord.lines.push(line);
+                    if (!bestRecord.seqNo && line.seqNo) {
+                        bestRecord.seqNo = line.seqNo;
+                    }
+                }
+            }
+
+            // 5. 組合每筆廠商的完整文字與「編號 縣市別」標籤
+            return records.map(rec => {
+                rec.lines.sort((a, b) => a.y - b.y);
+                const fullText = rec.lines.map(l => l.text).join(' ').replace(/\s+/g, ' ').trim();
+                const normText = normalizeText(fullText);
+                const label = [rec.seqNo, rec.city].filter(Boolean).join(' ');
+                return {
+                    seqNo: rec.seqNo,
+                    city: rec.city,
+                    label,
+                    text: fullText,
+                    normText,
+                    compactText: normText.replace(/\s+/g, ''),
+                    y: rec.anchorY
+                };
+            });
+        }
+
+        // ==========================================
+        // 5. PDF 載入核心（支援自動載入 ./data.pdf 與手動上傳）
+        // ==========================================
+
+        /**
+         * 共用解析函式：將 PDF ArrayBuffer 解析並建立查詢索引
+         */
+        async function loadPdfFromArrayBuffer(arrayBuffer, { fileName, isDefault = false }) {
+            // 若前一個預覽渲染任務尚未結束，先取消
+            if (state.renderTask) {
+                try { state.renderTask.cancel(); } catch (_) {}
+                state.renderTask = null;
+            }
+
+            const sourceLabel = isDefault ? `預設資料 (${fileName})` : fileName;
+
+            // 切換至載入畫面
+            el.uploadSection.classList.add('hidden');
+            el.workspaceSection.classList.add('hidden');
+            el.loadingSection.classList.remove('hidden');
+            el.loadingTitle.textContent = '資料載入中...';
+            el.loadingProgressBar.style.width = '10%';
+            el.loadingStatusText.textContent = `正在解析 ${sourceLabel}...`;
+
+            // 載入 PDF，並配置 CMap 以確保繁體中文政府公文與表格字型能正確解析
+            const loadingTask = pdfjsLib.getDocument({
+                data: arrayBuffer,
+                cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+                cMapPacked: true,
+                standardFontDataUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/standard_fonts/'
+            });
+
+            const pdfDoc = await loadingTask.promise;
+            state.pdfDoc = pdfDoc;
+            state.fileName = fileName;
+            state.sourceLabel = sourceLabel;
+            state.isDefaultSource = isDefault;
+            state.totalPages = pdfDoc.numPages;
+            state.pagesData = [];
+
+            let totalLines = 0;
+            let totalChars = 0;
+
+            // 逐頁提取文字並建立索引
+            for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
+                const page = await pdfDoc.getPage(pageNum);
+                const viewport = page.getViewport({ scale: 1 });
+                const textContent = await page.getTextContent();
+                const lines = extractPageRecords(textContent, viewport);
+
+                totalLines += lines.length;
+                lines.forEach(l => { totalChars += l.text.length; });
+
+                state.pagesData.push({
+                    pageNum,
+                    lines
+                });
+
+                // 更新進度條
+                const pct = Math.round((pageNum / pdfDoc.numPages) * 100);
+                el.loadingProgressBar.style.width = `${pct}%`;
+                el.loadingStatusText.textContent = `資料載入中：第 ${pageNum} / ${pdfDoc.numPages} 頁`;
+            }
+
+            // 更新介面上的目前資料來源與統計資訊
+            el.fileNameDisplay.textContent = `目前來源：${sourceLabel}`;
+            el.workspaceSourceLabel.textContent = sourceLabel;
+            el.fileInfoSubtitle.textContent = `目前來源：${sourceLabel}（共 ${state.totalPages} 頁）`;
+            el.statPages.textContent = `共 ${state.totalPages} 頁`;
+            el.statLines.textContent = `共 ${totalLines} 列資料`;
+            el.headerActions.classList.remove('hidden');
+            el.headerActions.classList.add('flex');
+
+            // 判斷是否為無文字層的掃描版 PDF
+            if (totalChars < 10) {
+                el.scannedWarning.classList.remove('hidden');
+            } else {
+                el.scannedWarning.classList.add('hidden');
+            }
+
+            // 切換至查詢工作區
+            el.loadingSection.classList.add('hidden');
+            el.defaultLoadFallbackBanner.classList.add('hidden');
+            el.workspaceSection.classList.remove('hidden');
+
+            // 重置搜尋與渲染第 1 頁
+            el.searchInput.value = '';
+            el.clearSearchBtn.classList.add('hidden');
+            el.singleResultCount.textContent = '';
+            el.batchInput.value = '';
+            el.copyBatchSummaryBtn.classList.add('hidden');
+            state.lastBatchReport = '';
+            state.currentPreviewPage = 1;
+            state.zoomScale = 1.0;
+            updateZoomLabel();
+            renderPreviewPage(1);
+            resetResultsPlaceholder();
+
+            showToast(`已載入「${sourceLabel}」，共 ${state.totalPages} 頁`, 'success');
+            el.searchInput.focus();
+        }
+
+        /**
+         * 處理使用者手動選取或拖曳的 PDF 檔案
+         */
+        async function handlePdfFile(file) {
+            if (!file) return;
+            if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+                showToast('請選擇有效的 PDF 檔案 (.pdf)', 'error');
+                return;
+            }
+
+            const hadExistingDoc = Boolean(state.pdfDoc);
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                await loadPdfFromArrayBuffer(arrayBuffer, { fileName: file.name, isDefault: false });
+            } catch (error) {
+                console.error('PDF 解析錯誤:', error);
+                el.loadingSection.classList.add('hidden');
+                if (hadExistingDoc) {
+                    el.workspaceSection.classList.remove('hidden');
+                } else {
+                    el.uploadSection.classList.remove('hidden');
+                }
+                showToast('PDF 解析失敗，請確認檔案未受密碼保護且未損毀', 'error');
+            }
+        }
+
+        /**
+         * 網頁開啟時自動嘗試讀取同目錄下的 ./data.pdf
+         * 若找不到檔案或讀取失敗，平滑切換至手動上傳介面並顯示防呆提示
+         */
+        async function loadDefaultPdf() {
+            el.uploadSection.classList.add('hidden');
+            el.workspaceSection.classList.add('hidden');
+            el.loadingSection.classList.remove('hidden');
+            el.loadingTitle.textContent = '資料載入中...';
+            el.loadingStatusText.textContent = '正在讀取預設檔案 (data.pdf)...';
+            el.loadingProgressBar.style.width = '10%';
+
+            try {
+                const response = await fetch('./data.pdf', { cache: 'no-store' });
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const arrayBuffer = await response.arrayBuffer();
+                // 驗證檔案標頭確實為 PDF（避免伺服器回傳 404 HTML 造成誤判）
+                const headerBytes = new Uint8Array(arrayBuffer.slice(0, 5));
+                const headerText = String.fromCharCode(...headerBytes);
+                if (headerText !== '%PDF-') {
+                    throw new Error('Not a valid PDF file');
+                }
+
+                await loadPdfFromArrayBuffer(arrayBuffer, { fileName: 'data.pdf', isDefault: true });
+            } catch (err) {
+                console.info('未偵測到預設 ./data.pdf，切換至手動上傳模式:', err.message);
+                el.loadingSection.classList.add('hidden');
+                el.defaultLoadFallbackBanner.classList.remove('hidden');
+                el.uploadSection.classList.remove('hidden');
+            }
+        }
+
+        // ==========================================
+        // 6. 搜尋與批次核對邏輯
+        // ==========================================
+
+        /**
+         * 在已解析的頁面資料中搜尋關鍵字（空白分隔代表 AND 條件，並相容 PDF 字間空白）
+         */
+        function searchRecords(query) {
+            const normQuery = normalizeText(query);
+            if (!normQuery) return [];
+            const keywords = normQuery.split(' ').filter(Boolean);
+            const matches = [];
+
+            for (const page of state.pagesData) {
+                for (const line of page.lines) {
+                    const isMatch = keywords.every(
+                        kw => line.normText.includes(kw) || (line.compactText && line.compactText.includes(kw))
+                    );
+                    if (isMatch) {
+                        matches.push({
+                            pageNum: page.pageNum,
+                            seqNo: line.seqNo,
+                            city: line.city,
+                            label: line.label,
+                            text: line.text
+                        });
+                    }
+                }
+            }
+            return matches;
+        }
+
+        /**
+         * 重置左側結果區為等待輸入狀態
+         */
+        function resetResultsPlaceholder() {
+            el.quickAnswerBar.classList.add('hidden');
+            el.quickAnswerBar.innerHTML = '';
+            el.resultsTitle.textContent = state.currentMode === 'single' ? '查詢結果' : '批次核對結果';
+            el.resultsBadge.textContent = '請輸入關鍵字';
+            el.resultsContainer.innerHTML = `
+                <div class="py-16 text-center text-slate-400">
+                    <svg class="w-10 h-10 mx-auto mb-3 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                    <p class="text-sm font-medium text-slate-500">PDF 已準備就緒</p>
+                    <p class="text-xs mt-1">請在上方輸入廠商名稱開始查詢</p>
+                </div>
+            `;
+        }
+
+        /**
+         * 執行單筆即時搜尋並渲染結果
+         */
+        function performSingleSearch() {
+            const rawQuery = el.searchInput.value.trim();
+            el.clearSearchBtn.classList.toggle('hidden', rawQuery.length === 0);
+
+            if (!rawQuery) {
+                el.singleResultCount.textContent = '';
+                resetResultsPlaceholder();
+                return;
+            }
+
+            const matches = searchRecords(rawQuery);
+            const rawKeywords = rawQuery.split(/\s+/).filter(Boolean);
+
+            el.resultsTitle.textContent = `查詢結果：「${rawQuery}」`;
+            el.resultsBadge.textContent = `找到 ${matches.length} 筆`;
+            el.singleResultCount.textContent = `共找到 ${matches.length} 筆符合資料`;
+
+            if (matches.length === 0) {
+                el.quickAnswerBar.classList.add('hidden');
+                el.quickAnswerBar.innerHTML = '';
+                el.resultsContainer.innerHTML = `
+                    <div class="py-14 text-center text-slate-400">
+                        <svg class="w-10 h-10 mx-auto mb-3 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                        </svg>
+                        <p class="text-sm font-semibold text-slate-600">查無符合「${escapeHtml(rawQuery)}」的資料</p>
+                        <p class="text-xs mt-1">建議縮短關鍵字（例如只輸入廠商前兩個字）再試一次</p>
+                    </div>
+                `;
+                return;
+            }
+
+            // 渲染最上方的快速對應列（直接醒目顯示「9 桃園市」這類編號＋縣市別結果）
+            const quickLabels = matches.filter(m => m.label).slice(0, 8);
+            if (quickLabels.length > 0) {
+                el.quickAnswerBar.classList.remove('hidden');
+                el.quickAnswerBar.innerHTML = `
+                    <span class="text-xs font-semibold text-blue-800 shrink-0">對應結果：</span>
+                    ${quickLabels.map(m => `
+                        <button type="button" data-page="${m.pageNum}" class="quick-jump-btn inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-base font-bold shadow-sm transition active:scale-95">
+                            <span>${escapeHtml(m.label)}</span>
+                            <span class="text-xs font-normal text-blue-100">第 ${m.pageNum} 頁</span>
+                        </button>
+                    `).join('')}
+                `;
+            } else {
+                el.quickAnswerBar.classList.add('hidden');
+                el.quickAnswerBar.innerHTML = '';
+            }
+
+            // 渲染詳細結果卡片（最多顯示前 200 筆避免 DOM 過重）
+            const displayMatches = matches.slice(0, 200);
+            el.resultsContainer.innerHTML = displayMatches.map(m => `
+                <div data-page="${m.pageNum}" class="result-card p-3.5 rounded-xl border border-slate-100 hover:border-blue-300 hover:bg-blue-50/40 cursor-pointer transition group">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            ${m.label ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-sm font-bold shadow-xs">${escapeHtml(m.label)}</span>` : ''}
+                            <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-xs font-medium">第 ${m.pageNum} 頁</span>
+                        </div>
+                        <span class="text-xs text-blue-600 font-medium opacity-0 group-hover:opacity-100 transition">跳至該頁 →</span>
+                    </div>
+                    <p class="text-sm text-slate-700 leading-relaxed break-all">${highlightKeywords(m.text, rawKeywords)}</p>
+                </div>
+            `).join('');
+
+            // 自動預覽第一筆符合的頁面
+            renderPreviewPage(matches[0].pageNum);
+        }
+
+        /**
+         * 執行批次廠商清單核對
+         */
+        function performBatchSearch() {
+            const rawText = el.batchInput.value.trim();
+            if (!rawText) {
+                showToast('請先輸入至少一筆要核對的廠商名稱', 'info');
+                return;
+            }
+
+            // 依換行、逗號、頓號、分號拆解清單並去重
+            const items = rawText
+                .split(/[\n,，、;；]+/)
+                .map(s => s.trim())
+                .filter(Boolean);
+
+            if (items.length === 0) return;
+
+            let foundCount = 0;
+            const reportLines = [];
+            const cardsHtml = [];
+
+            for (const name of items) {
+                const matches = searchRecords(name);
+                if (matches.length > 0) {
+                    foundCount++;
+                    const first = matches[0];
+                    const summaryTags = matches
+                        .slice(0, 3)
+                        .map(m => m.label ? `${m.label} (第${m.pageNum}頁)` : `第${m.pageNum}頁`)
+                        .join(' / ');
+
+                    reportLines.push(`${name}\t有\t${summaryTags}`);
+
+                    cardsHtml.push(`
+                        <div data-page="${first.pageNum}" class="result-card p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50 cursor-pointer transition">
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                <div class="flex items-center gap-2">
+                                    <span class="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-xs font-bold">有</span>
+                                    <span class="font-bold text-slate-900 text-sm">${escapeHtml(name)}</span>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    ${matches.slice(0, 3).map(m => `
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-blue-600 text-white text-xs font-bold">
+                                            ${escapeHtml(m.label || '符合')} <span class="font-normal text-blue-100">P.${m.pageNum}</span>
+                                        </span>
+                                    `).join('')}
+                                </div>
+                            </div>
+                            <p class="text-xs text-slate-600 truncate">${escapeHtml(first.text)}</p>
+                        </div>
+                    `);
+                } else {
+                    reportLines.push(`${name}\t查無資料\t-`);
+                    cardsHtml.push(`
+                        <div class="p-3.5 rounded-xl border border-rose-100 bg-rose-50/30">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-xs font-bold">無</span>
+                                    <span class="font-semibold text-slate-700 text-sm">${escapeHtml(name)}</span>
+                                </div>
+                                <span class="text-xs text-rose-500 font-medium">查無資料</span>
+                            </div>
+                        </div>
+                    `);
+                }
+            }
+
+            state.lastBatchReport = reportLines.join('\n');
+            el.copyBatchSummaryBtn.classList.remove('hidden');
+            el.quickAnswerBar.classList.add('hidden');
+            el.resultsTitle.textContent = '批次核對結果';
+            el.resultsBadge.textContent = `找到 ${foundCount} / ${items.length} 筆`;
+            el.resultsContainer.innerHTML = cardsHtml.join('');
+
+            // 若有找到，自動跳轉至第一筆有找到的頁面
+            const firstFoundCard = el.resultsContainer.querySelector('[data-page]');
+            if (firstFoundCard) {
+                renderPreviewPage(Number(firstFoundCard.dataset.page));
+            }
+        }
+
+        // ==========================================
+        // 7. PDF 原頁預覽渲染控制
+        // ==========================================
+
+        function updateZoomLabel() {
+            el.zoomLevelLabel.textContent = `${Math.round(state.zoomScale * 100)}%`;
+        }
+
+        async function renderPreviewPage(pageNum) {
+            if (!state.pdfDoc) return;
+            const targetPage = Math.max(1, Math.min(pageNum, state.totalPages));
+            state.currentPreviewPage = targetPage;
+
+            el.previewPageLabel.textContent = `第 ${targetPage} / ${state.totalPages} 頁`;
+            el.prevPageBtn.disabled = targetPage <= 1;
+            el.nextPageBtn.disabled = targetPage >= state.totalPages;
+
+            // 取消尚未完成的渲染任務避免 Canvas 衝突
+            if (state.renderTask) {
+                try { state.renderTask.cancel(); } catch (_) {}
+                state.renderTask = null;
+            }
+
+            try {
+                const page = await state.pdfDoc.getPage(targetPage);
+                const unscaledViewport = page.getViewport({ scale: 1 });
+                const wrapperWidth = Math.max(280, el.canvasWrapper.clientWidth - 32);
+                const fitScale = wrapperWidth / unscaledViewport.width;
+                const finalScale = fitScale * state.zoomScale;
+
+                const dpr = window.devicePixelRatio || 1;
+                const viewport = page.getViewport({ scale: finalScale });
+                const canvas = el.pdfCanvas;
+                const ctx = canvas.getContext('2d');
+
+                canvas.width = Math.floor(viewport.width * dpr);
+                canvas.height = Math.floor(viewport.height * dpr);
+                canvas.style.width = `${Math.floor(viewport.width)}px`;
+                canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+                const renderTask = page.render({
+                    canvasContext: ctx,
+                    viewport
+                });
+                state.renderTask = renderTask;
+                await renderTask.promise;
+                state.renderTask = null;
+            } catch (err) {
+                if (err && err.name !== 'RenderingCancelledException') {
+                    console.error('頁面預覽渲染錯誤:', err);
+                }
+            }
+        }
+
+        // ==========================================
+        // 8. 事件綁定
+        // ==========================================
+
+        // 上傳與拖曳事件
+        el.dropZone.addEventListener('click', () => el.pdfFileInput.click());
+        el.reuploadBtn.addEventListener('click', () => el.pdfFileInput.click());
+        el.workspaceReuploadBtn.addEventListener('click', () => el.pdfFileInput.click());
+
+        el.pdfFileInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (file) handlePdfFile(file);
+            e.target.value = '';
+        });
+
+        ['dragenter', 'dragover'].forEach(evtName => {
+            el.dropZone.addEventListener(evtName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                el.dropZone.classList.add('border-blue-500', 'bg-blue-50/60');
+            });
+        });
+
+        ['dragleave', 'drop'].forEach(evtName => {
+            el.dropZone.addEventListener(evtName, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                el.dropZone.classList.remove('border-blue-500', 'bg-blue-50/60');
+            });
+        });
+
+        el.dropZone.addEventListener('drop', (e) => {
+            const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+            if (file) handlePdfFile(file);
+        });
+
+        // 切換單筆／批次查詢模式
+        el.tabSingleBtn.addEventListener('click', () => {
+            state.currentMode = 'single';
+            el.tabSingleBtn.className = 'px-4 py-2 rounded-lg text-sm font-semibold bg-white text-blue-600 shadow-sm transition';
+            el.tabBatchBtn.className = 'px-4 py-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 transition';
+            el.singleSearchPanel.classList.remove('hidden');
+            el.batchSearchPanel.classList.add('hidden');
+            performSingleSearch();
+            el.searchInput.focus();
+        });
+
+        el.tabBatchBtn.addEventListener('click', () => {
+            state.currentMode = 'batch';
+            el.tabBatchBtn.className = 'px-4 py-2 rounded-lg text-sm font-semibold bg-white text-blue-600 shadow-sm transition';
+            el.tabSingleBtn.className = 'px-4 py-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 transition';
+            el.batchSearchPanel.classList.remove('hidden');
+            el.singleSearchPanel.classList.add('hidden');
+            resetResultsPlaceholder();
+            el.batchInput.focus();
+        });
+
+        // 單筆即時搜尋（Debounce）
+        el.searchInput.addEventListener('input', () => {
+            clearTimeout(state.debounceTimer);
+            state.debounceTimer = setTimeout(performSingleSearch, 150);
+        });
+
+        el.clearSearchBtn.addEventListener('click', () => {
+            el.searchInput.value = '';
+            performSingleSearch();
+            el.searchInput.focus();
+        });
+
+        // 批次核對操作
+        el.runBatchBtn.addEventListener('click', performBatchSearch);
+        el.clearBatchBtn.addEventListener('click', () => {
+            el.batchInput.value = '';
+            el.copyBatchSummaryBtn.classList.add('hidden');
+            state.lastBatchReport = '';
+            resetResultsPlaceholder();
+            el.batchInput.focus();
+        });
+        el.copyBatchSummaryBtn.addEventListener('click', () => {
+            if (state.lastBatchReport) copyToClipboard(state.lastBatchReport);
+        });
+
+        // 點擊結果卡片或快速對應按鈕跳轉頁面
+        el.resultsContainer.addEventListener('click', (e) => {
+            const card = e.target.closest('[data-page]');
+            if (!card) return;
+            const pageNum = Number(card.dataset.page);
+            renderPreviewPage(pageNum);
+            if (window.innerWidth < 1024) {
+                el.previewCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        });
+
+        el.quickAnswerBar.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-page]');
+            if (!btn) return;
+            const pageNum = Number(btn.dataset.page);
+            renderPreviewPage(pageNum);
+        });
+
+        // 預覽翻頁與縮放控制
+        el.prevPageBtn.addEventListener('click', () => renderPreviewPage(state.currentPreviewPage - 1));
+        el.nextPageBtn.addEventListener('click', () => renderPreviewPage(state.currentPreviewPage + 1));
+        el.zoomInBtn.addEventListener('click', () => {
+            state.zoomScale = Math.min(2.5, +(state.zoomScale + 0.2).toFixed(2));
+            updateZoomLabel();
+            renderPreviewPage(state.currentPreviewPage);
+        });
+        el.zoomOutBtn.addEventListener('click', () => {
+            state.zoomScale = Math.max(0.6, +(state.zoomScale - 0.2).toFixed(2));
+            updateZoomLabel();
+            renderPreviewPage(state.currentPreviewPage);
+        });
+
+        // 視窗尺寸改變時重新適配預覽畫布
+        let resizeTimer = null;
+        window.addEventListener('resize', () => {
+            if (!state.pdfDoc) return;
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => {
+                renderPreviewPage(state.currentPreviewPage);
+            }, 200);
+        });
+
+        // 網頁初始化完成後，自動嘗試載入同目錄下的 ./data.pdf
+        window.addEventListener('DOMContentLoaded', loadDefaultPdf);
+    </script>
+</body>
+</html>
